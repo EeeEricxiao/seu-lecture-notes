@@ -13,6 +13,7 @@ seu-lecture-notes — 把东南大学课堂回放变成能复习的东西
     python3 seu.py run 机械原理 --shards 2 --threads 5
     python3 seu.py hotwords 机械原理           # 用课件 OCR 生成热词表
     python3 seu.py digest 机械原理             # 提取考点句
+    python3 seu.py status --write             # 看到哪了 / 写状态文件
     python3 seu.py render 考点版.md --pdf      # md → docx + pdf
 
 数据放在 ~/SEU课堂/<课程名>/ 下。
@@ -530,6 +531,90 @@ def cmd_run(args):
 
 
 # --------------------------------------------------------------------------
+# 进度状态（接力用）
+# --------------------------------------------------------------------------
+def scan_state():
+    """从磁盘推导每门课的进度，不依赖任何记忆。"""
+    rows = []
+    if not os.path.isdir(ROOT):
+        return rows
+    for name in sorted(os.listdir(ROOT)):
+        d = os.path.join(ROOT, name)
+        lf = os.path.join(d, "data", "_list.json")
+        if not os.path.isfile(lf):
+            continue
+        try:
+            meta = json.load(open(lf, encoding="utf-8"))["data"]["records"]
+        except Exception:
+            continue
+        out = os.path.join(d, "out")
+        done = 0
+        latest = 0.0
+        segs = 0
+        for m in meta:
+            p = os.path.join(out, "%s.json" % m["id"])
+            if not os.path.exists(p):
+                continue
+            done += 1
+            latest = max(latest, os.path.getmtime(p))
+            try:
+                segs += len(json.load(open(p, encoding="utf-8")).get("segments") or [])
+            except Exception:
+                pass
+        rows.append({
+            "course": name,
+            "total": len(meta),
+            "done": done,
+            "left": len(meta) - done,
+            "segs": segs,
+            "latest": time.strftime("%Y-%m-%d %H:%M", time.localtime(latest)) if latest else "-",
+            "hotwords": os.path.exists(os.path.join(d, "hot.txt")),
+        })
+    return rows
+
+
+def cmd_status(args):
+    rows = scan_state()
+    if not rows:
+        print("还没有抓过任何课程。先跑：python3 seu.py login && python3 seu.py lectures <课程>")
+        return
+    print("数据目录：%s\n" % ROOT)
+    print("%-26s %6s %6s %6s %8s  %s" % ("课程", "录像", "已转写", "待转", "句子数", "最近更新"))
+    print("-" * 76)
+    for r in rows:
+        mark = "✅" if r["left"] == 0 else ""
+        print("%-26s %6d %6d %6d %8d  %s %s" % (
+            r["course"], r["total"], r["done"], r["left"], r["segs"], r["latest"], mark))
+    todo = [r for r in rows if r["left"]]
+    if todo:
+        print("\n接着跑（已完成的节会跳过）：")
+        for r in todo:
+            print("  python3 seu.py run %s --shards 2 --threads 5" % r["course"])
+    else:
+        print("\n全部课程都已转写完成。")
+
+    if args.write:
+        path = os.path.join(ROOT, "STATE.md")
+        lines = ["# 课堂录播处理状态", "",
+                 "> 本文件由 `python3 seu.py status --write` 自动生成，不要手改。",
+                 "> 状态完全从磁盘推导：`data/` 有课次、`out/` 有转写即算完成。", "",
+                 "生成时间：%s" % time.strftime("%Y-%m-%d %H:%M"), "",
+                 "| 课程 | 录像节数 | 已转写 | 待转写 | 句子数 | 最近更新 |",
+                 "|---|---|---|---|---|---|"]
+        for r in rows:
+            lines.append("| %s | %d | %d | %d | %d | %s |" % (
+                r["course"], r["total"], r["done"], r["left"], r["segs"], r["latest"]))
+        lines += ["", "## 期末续跑的规矩", "",
+                  "1. 先跑 `status`，只补 `待转写` 不为 0 的课，已转写的一节都不会重跑。",
+                  "2. 新录像不会丢：重新 `lectures` 会补进新节次，已有转写按 `id` 保留。",
+                  "3. 交付物**只改不建**：考点总表/讲义/题册三个固定文件，新内容并入原文，"
+                  "不新建 `v2`、`最终版`、`补充` 之类的文件。",
+                  "4. 无声课记一笔在课程目录的 `NOTES.md` 里，别反复重试。"]
+        open(path, "w", encoding="utf-8").write("\n".join(lines) + "\n")
+        print("\n状态已写入 %s" % path)
+
+
+# --------------------------------------------------------------------------
 # 热词表
 # --------------------------------------------------------------------------
 def cmd_hotwords(args):
@@ -723,6 +808,10 @@ def main():
                    help="平均音量低于这个值就当没录到人声，直接跳过（默认 -45）")
     s.add_argument("--prompt", default="")
     s.set_defaults(fn=cmd_run)
+
+    s = sub.add_parser("status", help="看每门课转到哪了（接力用）")
+    s.add_argument("--write", action="store_true", help="同时写一份 STATE.md 到数据目录")
+    s.set_defaults(fn=cmd_status)
 
     s = sub.add_parser("hotwords", help="用课件文字生成专业词表，提升转写准确率")
     s.add_argument("course")
