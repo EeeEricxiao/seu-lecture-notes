@@ -20,6 +20,23 @@ description: 东南大学课程回放（cvs.seu.edu.cn）转复习资料的全�
 python3 seu.py doctor
 ```
 
+## 第 0 步　接手已有进度（先做这个）
+
+**不要从头开始，也不要问用户"上次做到哪了"** —— 磁盘上有答案：
+
+```bash
+python3 seu.py status
+```
+
+它会列出每门课：录像几节、已转写几节、待转几节、最近更新时间。
+`out/<id>.json` 存在就算做完，`run` 会自动跳过，所以续跑是安全的。
+
+学期中途接手时按这个顺序：`login` → `status` → 只对"待转 > 0"的课跑 `run`。
+期末补新课：`lectures <课程>`（补进新节次，不覆盖已有转写）→ `run`。
+
+产出必须**增量更新**：每门课只有三份固定文件，新内容并入原文，不新建
+`v2` / `补充` / `最终版`。完整规则见 `docs/resume-protocol.md`。
+
 ## 五步流程
 
 ### 第 1 步　登录（只需要一次，之后几小时有效）
@@ -146,6 +163,7 @@ python3 seu.py render 考点版.md 讲义.md 题册.md --pdf
 |---|---|
 | 命令 | `seu.py`（本目录） |
 | 接口与坑 | `docs/platform-api.md`、`docs/pitfalls.md` |
+| 接力规则 | `docs/resume-protocol.md`、`python3 seu.py status` |
 | 三份产出模板 | `templates/` |
 | 数据 | `~/SEU课堂/<课程名>/{data,out}/` |
 | 凭据 | `~/SEU课堂/.cookies.txt`（用户本人 cookie，注意别外传） |
