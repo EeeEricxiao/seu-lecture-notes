@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+.DS_Store
+*.zip
+.cookies.txt
+~/SEU课堂/
