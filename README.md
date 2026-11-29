@@ -98,3 +98,5 @@ seu-lecture-notes/
 ```
 
 数据默认在 `~/SEU课堂/`，可以用 `SEU_ROOT` 环境变量改。
+
+> 装好之后先跑 `python3 seu.py doctor`，缺什么它会直接告诉你。
