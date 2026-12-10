@@ -439,7 +439,11 @@ def _watchdog(tag, t0, dur, hard_min=90):
 
 
 def cmd_run(args):
-    name, tid = find_course(args.course, args.acte)
+    if str(args.course).isdigit():
+        tid = str(args.course)
+        name = args.name or ("课程" + tid)
+    else:
+        name, tid = find_course(args.course, args.acte)
     d = os.path.join(ROOT, slug(name))
     data_dir = os.path.join(d, "data")
     list_file = os.path.join(data_dir, "_list.json")
@@ -832,6 +836,7 @@ def main():
 
     s = sub.add_parser("run", help="下载 + 转写（可多进程分片）")
     s.add_argument("course")
+    s.add_argument("--name", help="配合 teclId 用时给课程起个名字")
     s.add_argument("--acte", type=int, default=37)
     s.add_argument("--shard", type=int, default=1)
     s.add_argument("--shards", type=int, default=1)
