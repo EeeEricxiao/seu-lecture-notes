@@ -53,6 +53,22 @@ python3 seu.py digest 机械原理 --strong
 python3 seu.py render 考点版.md --pdf
 ```
 
+## 中途停了、过几周接着做
+
+一门课 30 多节，一次跑不完很正常。这套工具的续跑规则很简单：**状态全在磁盘上**。
+
+```bash
+python3 seu.py status            # 哪门课转了哪些、还差几节
+python3 seu.py run 数据结构       # 已完成的节按 id 自动跳过
+```
+
+期末补新课：`login` → `status` → `lectures <课程>`（补进新节次）→ `run`。
+已有转写不会被覆盖。
+
+交付物也有硬规矩：每门课**只有三份固定文件**（考点总表 / 讲义 / 题册），
+补内容是在原文件上改，不新建 `v2`、`补充`、`最终版`。
+完整规则见 [`docs/resume-protocol.md`](docs/resume-protocol.md)。
+
 ## 速度参考
 
 10 核 / 16GB 的 Mac，`small` int8 模型，CPU 转写：
