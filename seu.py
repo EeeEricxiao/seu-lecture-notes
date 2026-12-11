@@ -414,8 +414,36 @@ def wav_to_float(path):
     return data, n / float(sr)
 
 
+def _watchdog(tag, t0, dur, hard_min=90):
+    """解码卡死保护：卡住时打印堆栈并强杀，避免整片无声地卡几个小时。
+
+    课堂录音偶发在 VAD 上病态卡顿（CPU 满载但不出结果）。
+    hard_min 分钟后仍未结束 → dump 堆栈 → 直接自杀，让上层转到下一节。
+    """
+    import threading, traceback, faulthandler
+
+    stop = threading.Event()
+
+    def loop():
+        while not stop.wait(60):
+            el = time.time() - t0
+            log(tag + " 还在转写中…已用 %.0f 分钟（音频 %.0f 分钟）" % (el / 60, dur / 60))
+            if el > hard_min * 60:
+                log(tag + " 转写卡死超过 %d 分钟，打印堆栈并放弃这一节" % hard_min)
+                faulthandler.dump_traceback()
+                os._exit(7)
+
+    t = threading.Thread(target=loop, daemon=True)
+    t.start()
+    return stop
+
+
 def cmd_run(args):
-    name, tid = find_course(args.course, args.acte)
+    if str(args.course).isdigit():
+        tid = str(args.course)
+        name = args.name or ("课程" + tid)
+    else:
+        name, tid = find_course(args.course, args.acte)
     d = os.path.join(ROOT, slug(name))
     data_dir = os.path.join(d, "data")
     list_file = os.path.join(data_dir, "_list.json")
@@ -455,9 +483,11 @@ def cmd_run(args):
         tag = "[%d/%d] %s %s" % (n, len(todo), str(m.get("courBeginTime"))[:16], cid)
         mp4 = os.path.join(work, "%s.mp4" % cid)
         wav = os.path.join(work, "%s.wav" % cid)
-        for f in (mp4, wav):
-            if os.path.exists(f):
-                os.remove(f)
+        # 上一次崩溃留下的 mp4 一律删掉；wav 保留复用（省掉一次 700MB 下载 + 转码）
+        if os.path.exists(mp4):
+            os.remove(mp4)
+        if args.fresh_audio and os.path.exists(wav):
+            os.remove(wav)
         ok = False
         try:
             j = json.load(open(os.path.join(data_dir, "%s.json" % cid), encoding="utf-8"))
@@ -465,23 +495,26 @@ def cmd_run(args):
             if not v:
                 log(tag + " 没有可下载的录像，跳过")
                 continue
-            size = 0
-            for attempt in (1, 2):
-                try:
-                    size = download(v["url"], mp4)
-                except Exception as e:
-                    log(tag + " 下载出错 %s" % e)
-                if size > 20_000_000:
-                    break
-                log(tag + " 下载重试 %d（%d MB）" % (attempt, size // 1_000_000))
-            if size < 20_000_000:
-                log(tag + " 下载失败，跳过")
-                continue
-            log(tag + " 下载 %d MB，抽音频…" % (size // 1_000_000))
-            subprocess.run([ff, "-y", "-loglevel", "error", "-i", mp4, "-vn",
-                            "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", wav],
-                           check=True)
-            os.remove(mp4)
+            if os.path.exists(wav) and os.path.getsize(wav) > 1_000_000:
+                log(tag + " 复用上次抽好的音频（%d MB）" % (os.path.getsize(wav) // 1_000_000))
+            else:
+                size = 0
+                for attempt in (1, 2):
+                    try:
+                        size = download(v["url"], mp4)
+                    except Exception as e:
+                        log(tag + " 下载出错 %s" % e)
+                    if size > 20_000_000:
+                        break
+                    log(tag + " 下载重试 %d（%d MB）" % (attempt, size // 1_000_000))
+                if size < 20_000_000:
+                    log(tag + " 下载失败，跳过")
+                    continue
+                log(tag + " 下载 %d MB，抽音频…" % (size // 1_000_000))
+                subprocess.run([ff, "-y", "-loglevel", "error", "-i", mp4, "-vn",
+                                "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", wav],
+                               check=True)
+                os.remove(mp4)
             if not os.path.exists(wav) or os.path.getsize(wav) < 1_000_000:
                 log(tag + " 音频异常，跳过")
                 continue
@@ -491,10 +524,17 @@ def cmd_run(args):
                 continue
             audio, dur = wav_to_float(wav)
             t0 = time.time()
-            segs, _ = model.transcribe(
-                audio, language=args.language, beam_size=5, vad_filter=True,
-                vad_parameters=dict(min_silence_duration_ms=400),
-                hotwords=hot, condition_on_previous_text=False, initial_prompt=prompt)
+            stop = _watchdog(tag, t0, dur)
+            try:
+                segs, _ = model.transcribe(
+                    audio, language=args.language, beam_size=args.beam, vad_filter=True,
+                    vad_parameters=dict(min_silence_duration_ms=args.vad_silence_ms),
+                    hotwords=hot, condition_on_previous_text=False, initial_prompt=prompt)
+                segs = list(segs)
+            finally:
+                stop.set()
+            el = time.time() - t0
+            log(tag + " 解码完成，用时 %.0f 秒（%.1f× 实时）" % (el, dur / max(el, 1)))
             rows = [{"start": round(s.start, 1), "end": round(s.end, 1), "text": s.text.strip()}
                     for s in segs]
             slides = ((j.get("ppt") or {}).get("data") or {}).get("docList") or []
@@ -701,13 +741,16 @@ def cmd_render(args):
             continue
         stem = os.path.splitext(src)[0]
         subprocess.run(["pandoc", src, "-f", "markdown", "-t", "docx",
-                        "-o", stem + ".docx"], check=True)
+                        "--toc", "--toc-depth=2", "-o", stem + ".docx"], check=True)
         log("→ %s.docx" % stem)
         if not args.pdf:
             continue
         html = os.path.join(os.path.dirname(os.path.abspath(src)) or ".", ".render.html")
         subprocess.run(["pandoc", src, "-f", "markdown", "-t", "html5", "-s",
-                        "--metadata", "charset=utf-8", "-o", html], check=True)
+                        "--metadata", "charset=utf-8",
+                        "--css", os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                              "templates", "render.css"),
+                        "-o", html], check=True)
         chrome = chrome_binary()
         if not chrome:
             log("没有 Chrome，跳过 PDF")
@@ -796,6 +839,7 @@ def main():
 
     s = sub.add_parser("run", help="下载 + 转写（可多进程分片）")
     s.add_argument("course")
+    s.add_argument("--name", help="配合 teclId 用时给课程起个名字")
     s.add_argument("--acte", type=int, default=37)
     s.add_argument("--shard", type=int, default=1)
     s.add_argument("--shards", type=int, default=1)
@@ -807,6 +851,12 @@ def main():
     s.add_argument("--silence-db", type=float, default=-45.0,
                    help="平均音量低于这个值就当没录到人声，直接跳过（默认 -45）")
     s.add_argument("--prompt", default="")
+    s.add_argument("--beam", type=int, default=5,
+                   help="beam size；1 最快。课堂录音用 1 通常够（默认 5）")
+    s.add_argument("--vad-silence-ms", type=int, default=400,
+                   help="VAD 判定停顿的毫秒数；调大（如 2000）可显著加速低密度课堂录音并防卡死（默认 400）")
+    s.add_argument("--fresh-audio", action="store_true",
+                   help="强制重新下载抽音频（默认复用 work 目录里已抽好的 wav）")
     s.set_defaults(fn=cmd_run)
 
     s = sub.add_parser("status", help="看每门课转到哪了（接力用）")

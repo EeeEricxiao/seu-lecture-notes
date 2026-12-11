@@ -79,10 +79,18 @@ python3 seu.py run 数据结构       # 已完成的节按 id 自动跳过
 
 想更准用 `--model medium`（慢 3 倍），想更快用 `--model tiny`（能听懂但不准）。
 
+课堂录音推荐开这套参数，实测比默认快 1.7 倍且能防卡死：
+
+```bash
+python3 seu.py run <课程> --shards 2 --shard 1 --threads 5 \
+  --beam 1 --vad-silence-ms 2000 --silence-db -55
+```
+
 ## 它做不到什么
 
 - **看不见板书和插图**。转写只有语音。老师的机构简图、受力图、几何作图，
-  需要你自己看视频或拍照。
+  需要你自己看视频或拍照。补图请用配套项目
+  [`lecture-figures`](https://github.com/EeeEricxiao/lecture-figures)。
 - **判断不了"是不是考点"**。脚本只按关键词圈出可疑段落，
   真假要人读。老师开玩笑说"这个要考吧"也会被圈出来。
 - **只对东南大学这套平台有效**。接口是逆向 `cvs.seu.edu.cn` 得到的，
@@ -108,9 +116,10 @@ seu-lecture-notes/
 ├── requirements.txt
 ├── docs/
 │   ├── platform-api.md       端点、参数、返回值（逆向所得）
-│   ├── pitfalls.md           真踩过的 14 个坑
+│   ├── pitfalls.md           真踩过的 20 个坑
+│   ├── resume-protocol.md    接力规则 + 模拟卷任务规则
 │   └── output-spec.md        三份文件的结构与写法
-└── templates/                三份产出的 markdown 模板
+└── templates/                三份产出模板 + render.css（PDF 样式）
 ```
 
 数据默认在 `~/SEU课堂/`，可以用 `SEU_ROOT` 环境变量改。
