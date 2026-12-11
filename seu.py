@@ -741,13 +741,16 @@ def cmd_render(args):
             continue
         stem = os.path.splitext(src)[0]
         subprocess.run(["pandoc", src, "-f", "markdown", "-t", "docx",
-                        "-o", stem + ".docx"], check=True)
+                        "--toc", "--toc-depth=2", "-o", stem + ".docx"], check=True)
         log("→ %s.docx" % stem)
         if not args.pdf:
             continue
         html = os.path.join(os.path.dirname(os.path.abspath(src)) or ".", ".render.html")
         subprocess.run(["pandoc", src, "-f", "markdown", "-t", "html5", "-s",
-                        "--metadata", "charset=utf-8", "-o", html], check=True)
+                        "--metadata", "charset=utf-8",
+                        "--css", os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                              "templates", "render.css"),
+                        "-o", html], check=True)
         chrome = chrome_binary()
         if not chrome:
             log("没有 Chrome，跳过 PDF")
