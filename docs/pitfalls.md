@@ -151,6 +151,26 @@ for line in "".join(p.get_text() for p in fitz.open("x.pdf")).split("\n"):
     if pat.search(line): print("乱码:", line[:80])
 ```
 
+### 10d. 别靠肉眼——用 `mathcheck.py` 一次扫四样
+
+**这三条坑（10/10b/10c）的共同点是：构建退出码 0、docx 打开正常、肉眼看不出。**
+所以配套了脚本，配图 skill 的 `scripts/mathcheck.py`（也在
+[lecture-figures](https://github.com/EeeEricxiao/lecture-figures) 仓库里）：
+
+```bash
+python3 mathcheck.py --dir /path/to/期末复习 \
+    --feishu "<docx token>=/path/to/讲义.md"
+```
+
+它扫：md 数学段内裸竖线 / PDF 原始 LaTeX 残留 / docx 字面 LaTeX /
+飞书公式元素数（对源 md 交叉比对）。**任何一样不是 0 就退出码 1。**
+
+> 飞书那项**必须带源 md**（写成 `<token>=<源md>`）：公式被整份丢掉时
+> 文档里可能连断句痕迹都没有，只靠"公式位缺口"启发式会把坏的判成好的（实测踩过）。
+
+`seu.py render` 里也加了对应的 Stderr 报警（`Could not convert TeX math`），
+但**光靠退出码拦不住**——pandoc 那种情况退出码就是 0。
+
 ### 10c. md 表格里 `$|H|$` 的裸竖线会吃掉整张表
 
 飞书 md 导入解析表格时，**单元格里数学段内的裸 `|` 被当成列分隔符**，整张表被拆散。
