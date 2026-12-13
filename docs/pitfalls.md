@@ -94,6 +94,47 @@ pgrep -f "user-data-dir=/tmp/你的目录" | xargs kill -9
 公式要转成纯文本（`\frac{a}{b}` → `a/b`，`σ`直接写字符）。
 模板里已经避开 LaTeX 语法。
 
+### 10b. pandoc 会把转不了的公式原样吐进 PDF（静默，不报错）
+
+**这条 2026-12-13 才被发现，此前 机械力学I + 电工电子 两门课的 PDF 全是乱的。**
+
+pandoc 默认的数学处理器只能把**简单** TeX 转成 Unicode 文本（`u=Ri`、`x^2`、`\alpha` 没问题），
+一旦遇到结构化的写法——
+
+```
+\frac  \dfrac  \tfrac  \sqrt  \begin{aligned} ... \end{aligned}
+```
+
+——它就"转不了"，**只往 stderr 打一条 `Could not convert TeX math ... rendering as TeX` 警告，
+退出码仍是 0**，然后把**原始 LaTeX 原样写进 HTML**。于是 PDF 页面上印的是
+`$i=\dfrac{\mathrm{d}q}{\mathrm{d}t}$` 这种乱码——对复习的人来说完全不可读。
+
+更坑的是 `\text{总}` 里的反斜杠会被当成转义，渲染出来是 ` ext{总}`。
+
+**修法**：pandoc 加 `--mathml`（`--katex` / `--mathjax` 也能转，但需要联网 CDN，
+离线打 PDF 必须用 MathML）。MathML 是 Chrome 109+ 原生支持的，无外部依赖。
+
+```bash
+pandoc x.md -f markdown -t html5 -s --mathml -o x.html   # 关键就是 --mathml
+```
+
+**为什么潜伏这么久**：① pandoc 退出码是 0，`check=True` 拦不住；
+② 构建脚本把 stderr 丢掉了，警告没人看；
+③ docx 那条路是好的（pandoc 内部 TeX→OMML 转换器更强，4838 个公式全对），
+   所以"打开 docx 检查"永远发现不了——**只有 PDF 坏，而 PDF 是要打印去考场的那个**。
+
+`seu.py render` 已加两处防护：pandoc 加 `--mathml`，且把 stderr 里的
+`Could not convert TeX math` 抓出来显式报警。
+
+**自检一条命令**（对每个 pdf 都跑）：
+
+```python
+import fitz, re
+pat = re.compile(r"\\[a-zA-Z]{2,}|\$[^$]{2,}\$|\\begin\{")
+for line in "".join(p.get_text() for p in fitz.open("x.pdf")).split("\n"):
+    if pat.search(line): print("乱码:", line[:80])
+```
+
 ### 11. PDF 里中文复制出来是异体字
 
 Chrome 打印的 PDF，文字层把汉字映射到 Kangxi radical（复制得到「⽂明」而非「文明」）。

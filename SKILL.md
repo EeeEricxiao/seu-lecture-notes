@@ -143,6 +143,22 @@ python3 seu.py digest 机械原理 --strong   # 窄口径：不考/必考/大题
 python3 seu.py render 考点版.md 讲义.md 题册.md --pdf
 ```
 
+> ⚠️ **产出 PDF 后必须扫一遍有没有原始 LaTeX 残留**——公式乱码是静默故障，
+> pandoc 转不了 `\frac`/`\dfrac`/`\sqrt`/`\begin{aligned}` 时退出码仍是 0，
+> 只在 stderr 发条警告，然后把原始 LaTeX 原样印进 PDF。
+> `seu.py render` 已加 `--mathml` 修复并会主动报警（见 `docs/pitfalls.md` #10b），
+> 但如果用了别的转换脚本，务必自己扫：
+>
+> ```python
+> import fitz, re
+> pat = re.compile(r"\\[a-zA-Z]{2,}|\$[^$]{2,}\$|\\begin\{")
+> for line in "".join(p.get_text() for p in fitz.open("x.pdf")).split("\n"):
+>     if pat.search(line): print("乱码:", line[:80])
+> ```
+>
+> **docx 是好的、PDF 可能坏**——两者用不同的 pandoc 转换器，
+> 只看 docx 永远发现不了。
+
 产出落在哪：按用户已有目录结构放（`~/专业课文件/大二上学期/<课程名>/`）。
 **不要新建并列目录**——用户已经有课程文件夹时，直接放进去。
 

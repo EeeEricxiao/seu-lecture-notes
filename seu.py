@@ -706,8 +706,21 @@ def cmd_render(args):
         if not args.pdf:
             continue
         html = os.path.join(os.path.dirname(os.path.abspath(src)) or ".", ".render.html")
-        subprocess.run(["pandoc", src, "-f", "markdown", "-t", "html5", "-s",
-                        "--metadata", "charset=utf-8", "-o", html], check=True)
+        # --mathml 必须给：pandoc 默认只能把简单 TeX 转成 Unicode 文本，
+        # 碰到 \frac \dfrac \sqrt \begin{aligned} 就"转不了"，只打一条
+        # Could not convert TeX math 警告，然后把原始 LaTeX 原样写进 HTML，
+        # PDF 里就成了 `$i=\dfrac{\mathrm{d}q}{\mathrm{d}t}$` 这种乱码。
+        # 加 --mathml 后变成真正的 <math> 对象，Chrome 原生渲染。
+        r = subprocess.run(["pandoc", src, "-f", "markdown", "-t", "html5", "-s", "--mathml",
+                            "--metadata", "charset=utf-8", "-o", html],
+                           check=True, capture_output=True, text=True)
+        # 守门：pandoc 转换失败时只发警告、不报错，公式会静默变乱码——必须主动拦截。
+        bad = [l for l in (r.stderr or "").splitlines() if "Could not convert TeX math" in l]
+        if bad:
+            log("⚠️  %d 处公式无法解析，PDF 里会显示原始 LaTeX：" % len(bad))
+            for l in bad[:3]:
+                log("      " + l.strip())
+            log("      检查是否含 \\frac \\dfrac \\sqrt \\begin{aligned} 一类写法")
         chrome = chrome_binary()
         if not chrome:
             log("没有 Chrome，跳过 PDF")
